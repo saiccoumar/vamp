@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstddef>
+
 namespace vamp::planning
 {
     struct RRTCSettings
@@ -18,4 +20,5 @@ namespace vamp::planning
         std::size_t max_samples = 100000;
         bool start_tree_first = true;
     };
+
 }  // namespace vamp::planning

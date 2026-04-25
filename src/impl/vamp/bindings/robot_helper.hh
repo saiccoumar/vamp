@@ -3,6 +3,8 @@
 #include <Eigen/Dense>
 #include <Eigen/Geometry>
 
+#include <optional>
+
 #include <vamp/planning/phs.hh>
 #include <vamp/random/rng.hh>
 #include <vamp/random/halton.hh>
@@ -357,6 +359,10 @@ namespace vamp::binding
         using Array = typename CA::Type;
         using HPN = Helper<Robot, NA>;
         using HPA = Helper<Robot, CA>;
+        using Configuration = typename Robot::Configuration;
+        using EnvironmentInput = typename HPN::EnvironmentInput;
+        using EnvironmentVector = typename HPN::EnvironmentVector;
+        using PlanningResult = typename HPN::PlanningResult;
 
         auto submodule = pymodule.def_submodule(Robot::name, "Robot-specific submodule");
 
@@ -628,6 +634,63 @@ namespace vamp::binding
         PLANNER("prm", PRM, "PRM");
         PLANNER("fcit", FCIT, "FCIT");
         PLANNER("aorrtc", AORRTC, "AORRTC");
+
+        // Seeded RRTC entry point. Accepts numpy arrays for one or both trees;
+        // pass empty arrays to skip seeding that side. `stride_scalars` is the
+        // float-stride of the buffer rows (e.g. pRRTC writes at stride == dim;
+        // pass dim, not num_scalars_rounded).
+        submodule.def(
+            "rrtc_seeded",
+            [](const NDArray &start,
+               const std::vector<NDArray> &goals,
+               const EnvironmentInput &environment,
+               const vamp::planning::RRTCSettings &settings,
+               typename RNG::Ptr rng,
+               const nb::ndarray<const float, nb::ndim<2>, nb::device::cpu> &start_buffer,
+               const nb::ndarray<const uint64_t, nb::ndim<1>, nb::device::cpu> &start_parents,
+               const nb::ndarray<const float, nb::ndim<1>, nb::device::cpu> &start_radii,
+               const nb::ndarray<const float, nb::ndim<2>, nb::device::cpu> &goal_buffer,
+               const nb::ndarray<const uint64_t, nb::ndim<1>, nb::device::cpu> &goal_parents,
+               const nb::ndarray<const float, nb::ndim<1>, nb::device::cpu> &goal_radii)
+                -> PlanningResult
+            {
+                std::vector<Configuration> goals_v;
+                goals_v.reserve(goals.size());
+                for (const auto &g : goals) goals_v.emplace_back(NA::to(g));
+
+                std::optional<vamp::planning::RRTCSeed> ss;
+                std::optional<vamp::planning::RRTCSeed> gs;
+                if (start_buffer.size() > 0)
+                {
+                    vamp::planning::RRTCSeed s;
+                    s.buffer = start_buffer.data();
+                    s.parents = reinterpret_cast<const std::size_t *>(start_parents.data());
+                    s.radii = start_radii.size() > 0 ? start_radii.data() : nullptr;
+                    s.count = start_buffer.shape(0);
+                    s.stride_scalars = start_buffer.shape(1);
+                    s.is_start_tree = true;
+                    ss = s;
+                }
+                if (goal_buffer.size() > 0)
+                {
+                    vamp::planning::RRTCSeed g;
+                    g.buffer = goal_buffer.data();
+                    g.parents = reinterpret_cast<const std::size_t *>(goal_parents.data());
+                    g.radii = goal_radii.size() > 0 ? goal_radii.data() : nullptr;
+                    g.count = goal_buffer.shape(0);
+                    g.stride_scalars = goal_buffer.shape(1);
+                    g.is_start_tree = false;
+                    gs = g;
+                }
+                return vamp::planning::RRTC<Robot, rake, Robot::resolution>::solve_seeded(
+                    NA::to(start), goals_v, EnvironmentVector(environment),
+                    settings, rng, ss, gs);
+            },
+            "Warm-started RRTConnect. Seeds are (N, stride) float buffers; pass"
+            " empty arrays to skip that side.",
+            "start"_a, "goals"_a, "environment"_a, "settings"_a, "rng"_a,
+            "start_buffer"_a, "start_parents"_a, "start_radii"_a,
+            "goal_buffer"_a, "goal_parents"_a, "goal_radii"_a);
 
         if constexpr (has_set_lows_v<Robot>)
         {

@@ -1,11 +1,13 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 
 #include <vamp/collision/environment.hh>
 #include <vamp/planning/nn.hh>
 #include <vamp/planning/plan.hh>
 #include <vamp/planning/validate.hh>
+#include <vamp/planning/rrtc_seed.hh>
 #include <vamp/planning/rrtc_settings.hh>
 #include <vamp/random/rng.hh>
 #include <vamp/utils.hh>
@@ -37,6 +39,23 @@ namespace vamp::planning
             const RRTCSettings &settings,
             typename RNG::Ptr rng) noexcept -> PlanningResult<Robot>
         {
+            return solve_seeded(start, goals, environment, settings, rng,
+                                std::nullopt, std::nullopt);
+        }
+
+        // Warm-start overload. `start_seed` / `goal_seed` are optional snapshots
+        // of a previously-grown tree (e.g. pulled from pRRTC). When provided,
+        // their nodes are inserted into the corresponding NN index before the
+        // main loop starts and `free_index` is advanced past them.
+        inline static auto solve_seeded(
+            const Configuration &start,
+            const std::vector<Configuration> &goals,
+            const collision::Environment<FloatVector<rake>> &environment,
+            const RRTCSettings &settings,
+            typename RNG::Ptr rng,
+            std::optional<RRTCSeed> start_seed,
+            std::optional<RRTCSeed> goal_seed) noexcept -> PlanningResult<Robot>
+        {
             PlanningResult<Robot> result;
 
             NN<dimension> start_tree;
@@ -44,16 +63,21 @@ namespace vamp::planning
 
             constexpr const std::size_t start_index = 0;
 
+            // Budget enough room for the pre-existing trees plus fresh growth.
+            const std::size_t seed_total = (start_seed ? start_seed->count : 0)
+                                         + (goal_seed ? goal_seed->count : 0);
+            const std::size_t capacity = settings.max_samples + seed_total;
+
             auto buffer = std::unique_ptr<float, decltype(&free)>(
                 vamp::utils::vector_alloc<float, FloatVectorAlignment, FloatVectorWidth>(
-                    settings.max_samples * Configuration::num_scalars_rounded),
+                    capacity * Configuration::num_scalars_rounded),
                 &free);
 
             const auto buffer_index = [&buffer](std::size_t index) -> float *
             { return buffer.get() + index * Configuration::num_scalars_rounded; };
 
-            std::vector<std::size_t> parents(settings.max_samples);
-            std::vector<float> radii(settings.max_samples);
+            std::vector<std::size_t> parents(capacity);
+            std::vector<float> radii(capacity);
 
             auto start_time = std::chrono::steady_clock::now();
 
@@ -95,7 +119,69 @@ namespace vamp::planning
                 free_index++;
             }
 
-            while (iter++ < settings.max_iterations and free_index < settings.max_samples)
+            // Pack a seeded tree into our local buffer layout. Input nodes may
+            // live at a different stride (pRRTC uses tight `dim` stride while
+            // VAMP uses `num_scalars_rounded` for SIMD alignment); we re-pack
+            // into VAMP's stride here. Parents are rewritten to reference the
+            // new absolute indices. The seed's own root (parent[i] == i) is
+            // respected — for the start tree we discard the seed root because
+            // we already inserted `start`; the rest of its descendants are
+            // re-parented to start_index.
+            auto ingest_seed = [&](const RRTCSeed &seed, NN<dimension> &tree,
+                                   std::size_t root_index, bool is_start_side)
+            {
+                if (seed.count == 0 || seed.buffer == nullptr) return;
+
+                // Map seed-local indices to the new buffer indices.
+                std::vector<std::size_t> remap(seed.count);
+                const std::size_t stride = seed.stride_scalars > 0
+                                               ? seed.stride_scalars
+                                               : static_cast<std::size_t>(dimension);
+
+                for (std::size_t i = 0; i < seed.count; ++i)
+                {
+                    const float *src = seed.buffer + i * stride;
+                    const bool is_root = (seed.parents && seed.parents[i] == i);
+
+                    // On the start side, the seed's root coincides with the
+                    // planner's `start`; on the goal side, the seed may have
+                    // multiple roots (one per goal) which we keep distinct.
+                    if (is_start_side && is_root)
+                    {
+                        remap[i] = root_index;
+                        continue;
+                    }
+
+                    if (free_index >= capacity) return;
+                    const std::size_t dst = free_index++;
+
+                    // Pack src (`dim` floats) into the padded stride.
+                    float *dst_ptr = buffer_index(dst);
+                    for (std::size_t j = 0; j < dimension; ++j) dst_ptr[j] = src[j];
+                    for (std::size_t j = dimension;
+                         j < Configuration::num_scalars_rounded; ++j)
+                        dst_ptr[j] = 0.0f;
+
+                    tree.insert(NNNode<dimension>{dst, {dst_ptr}});
+                    remap[i] = dst;
+                    radii[dst] = seed.radii ? seed.radii[i]
+                                            : std::numeric_limits<float>::max();
+                }
+
+                // Wire parents.
+                for (std::size_t i = 0; i < seed.count; ++i)
+                {
+                    if (seed.parents == nullptr) { parents[remap[i]] = remap[i]; continue; }
+                    const std::size_t p = seed.parents[i];
+                    if (p < seed.count) parents[remap[i]] = remap[p];
+                    else parents[remap[i]] = remap[i];
+                }
+            };
+
+            if (start_seed) ingest_seed(*start_seed, start_tree, start_index, true);
+            if (goal_seed) ingest_seed(*goal_seed, goal_tree, start_index, false);
+
+            while (iter++ < settings.max_iterations and free_index < capacity)
             {
                 float asize = tree_a->size();
                 float bsize = tree_b->size();
@@ -175,7 +261,7 @@ namespace vamp::planning
                     for (; i_extension < n_extensions and
                            validate_vector<Robot, rake, resolution>(
                                prior, increment, increment_length, environment) and
-                           free_index < settings.max_samples;
+                           free_index < capacity;
                          ++i_extension)
                     {
                         auto next = prior + increment;
