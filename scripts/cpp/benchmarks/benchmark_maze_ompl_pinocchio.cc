@@ -532,7 +532,7 @@ auto run_rrtc(const Problem &problem) {
         tsr.lower = Eigen::Map<const Eigen::Matrix<float, 6, 1>>(tsr_lower_bound.data()).cast<double>();
         tsr.upper = Eigen::Map<const Eigen::Matrix<float, 6, 1>>(tsr_upper_bound.data()).cast<double>();
 
-        std::string urdf_file = "/src/myfork/vamp/resources/panda/panda_spherized.urdf";
+        std::string urdf_file = "/workspace/resources/panda/panda_spherized.urdf";
         // pinocchio::Model model;
         // pinocchio::GeometryModel collision_model;
 
@@ -588,7 +588,7 @@ auto run_rrtc(const Problem &problem) {
         EnvironmentInput environment;
 
         const std::vector<std::string> candidate_paths = {
-            "/src/myfork/vamp/resources/environments/cuboids/real_maze.json",
+            "/workspace/resources/environments/cuboids/real_maze.json",
         };
 
         bool loaded = false;

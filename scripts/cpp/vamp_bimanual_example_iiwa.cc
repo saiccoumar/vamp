@@ -107,7 +107,7 @@ auto main(int, char **) -> int
     //     environment.spheres.emplace_back(vamp::collision::factory::sphere::array(sphere, radius));
     // }
     // outfile_sph.close();
-    std::ifstream infile("/src/myfork/vamp/resources/environments/cuboids/shelf_drake.txt");
+    std::ifstream infile("/workspace/resources/environments/cuboids/shelf_drake.txt");
     if (!infile.is_open()) {
         std::cerr << "Failed to open file!" << std::endl;
         return 1;
@@ -174,7 +174,7 @@ auto main(int, char **) -> int
     // from resources/start_end_points/bimanual_iiwa.txt, read in start and goal configurations
     std::ifstream infile_start_goal("resources/start_end_points/bimanual_iiwa.txt");
     if (!infile_start_goal.is_open()) {
-        infile_start_goal.open("/src/myfork/vamp/resources/start_end_points/bimanual_iiwa.txt");
+        infile_start_goal.open("/workspace/resources/start_end_points/bimanual_iiwa.txt");
     }
     if (!infile_start_goal.is_open()) {
         std::cerr << "Failed to open start/goal file: resources/start_end_points/bimanual_iiwa.txt" << std::endl;

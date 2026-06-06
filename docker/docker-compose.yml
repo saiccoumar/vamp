@@ -1,0 +1,18 @@
+services:
+  vamp-dev:
+    build:
+      context: ..                    # project root as context
+      dockerfile: docker/ubuntu2404.dockerfile
+      args:
+        ADDITIONAL_APT_PACKAGES: "build-essential libgl1-mesa-glx"
+    image: vamp-dev:latest
+    container_name: vamp_dev
+    user: root
+    working_dir: /workspace            # default inside container
+    volumes:
+      - ../:/workspace:rw             # mount project root from host
+    tty: true
+    stdin_open: true
+    environment:
+      - PYTHONUNBUFFERED=1
+    command: ["/bin/bash"]

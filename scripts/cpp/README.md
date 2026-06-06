@@ -34,4 +34,6 @@ cmake --build build
 To run the demo with a locally installed OMPL, run the demo with a custom `LD_LIBRARY_PATH`:
 ```bash
 LD_LIBRARY_PATH="~/ompl_install/share/;$LD_LIBRARY_PATH" ./build/vamp_ompl_integration
+
+cmake --build build --target constrained_ompl_statespace_integration && LD_LIBRARY_PATH="$HOME/ompl_install/lib:$LD_LIBRARY_PATH" ./build/constrained_ompl_statespace_integration
 ```

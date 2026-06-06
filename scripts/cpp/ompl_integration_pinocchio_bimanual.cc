@@ -568,7 +568,7 @@ auto main(int argc, char **) -> int
     tsr.lower = Eigen::Map<const Eigen::Matrix<float, 6, 1>>(lower_bound.data()).cast<double>();
     tsr.upper = Eigen::Map<const Eigen::Matrix<float, 6, 1>>(upper_bound.data()).cast<double>();
 
-    std::string urdf_file = "/src/myfork/vamp/resources/kuka_iiwa/bimanual_spherized_iiwa.urdf";
+    std::string urdf_file = "/workspace/resources/kuka_iiwa/bimanual_spherized_iiwa.urdf";
     auto rvss = std::make_shared<ob::RealVectorStateSpace>(dimension);
     ompl::RNG::setSeed(42);   // fixed seed
 

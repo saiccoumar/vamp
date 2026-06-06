@@ -19,7 +19,6 @@
 #include <ompl/base/StateValidityChecker.h>
 #include <ompl/base/spaces/RealVectorStateSpace.h>
 #include <ompl/base/objectives/PathLengthOptimizationObjective.h>
-#include <ompl/geometric/PathSimplifier.h>
 // #include <ompl/geometric/planners/informedtrees/BITstar.h>
 #include <ompl/geometric/planners/rrt/RRTConnect.h>
 #include <ompl/util/Exception.h>
@@ -64,9 +63,6 @@ using AttachmentInput = vamp::collision::Attachment<float>;
 // Maximum planning time
 static constexpr float planning_time = 100.0;
 static constexpr int maxIterations = 1000000;
-// Maximum simplification time
-static constexpr float simplification_time = 1.0;
-
 
 
 namespace ob = ompl::base;
@@ -494,7 +490,7 @@ void load_problems_from_json(std::vector<Problem> &problems, const std::string &
     }
 }
 
-auto run_rrtc(const Problem &problem) {
+auto run_rrtc(const Problem &problem, size_t problem_index) {
 
         std::array<float, 6 * Robot::n_eef> tsr_lower_bound = {
             -10.01, -0.005, -10.01, -0.01, -10.01, -0.01
@@ -536,7 +532,7 @@ auto run_rrtc(const Problem &problem) {
         tsr.lower = Eigen::Map<const Eigen::Matrix<float, 6, 1>>(tsr_lower_bound.data()).cast<double>();
         tsr.upper = Eigen::Map<const Eigen::Matrix<float, 6, 1>>(tsr_upper_bound.data()).cast<double>();
 
-        std::string urdf_file = "/src/myfork/vamp/resources/panda_marker/panda_expo_spherized.urdf";
+        std::string urdf_file = "/workspace/resources/panda_marker/panda_expo_spherized.urdf";
         // pinocchio::Model model;
         // pinocchio::GeometryModel collision_model;
 
@@ -593,7 +589,7 @@ auto run_rrtc(const Problem &problem) {
         EnvironmentInput environment;
 
         const std::vector<std::string> candidate_paths = {
-            "/src/myfork/vamp/resources/environments/cuboids/real_maze.json",
+            "/workspace/resources/environments/cuboids/real_maze.json",
         };
 
         bool loaded = false;
@@ -666,32 +662,30 @@ auto run_rrtc(const Problem &problem) {
         ob::PlannerStatus stat = planner->ob::Planner::solve(planning_time);
         auto nanoseconds = vamp::utils::get_elapsed_nanoseconds(start_time);
 
-        const ob::PathPtr &path = pdef->getSolutionPath();
-        og::PathGeometric &path_geometric = static_cast<og::PathGeometric &>(*path);
-
-        // auto initial_cost = path_geometric.cost(obj);
-
-        // og::PathSimplifier simplifier(csi, pdef->getGoal(), obj);
-
-
-        std::ofstream outfile("/src/trajectory.txt");
-        outfile << std::fixed << std::setprecision(10);
-        // std::cout << "Raw path length: " << path->length() << std::endl;
-
-        // path->print(std::cout);
-        for (std::size_t i = 0; i < path_geometric.getStateCount(); ++i)
+        if (stat == ob::PlannerStatus::EXACT_SOLUTION)
         {
-            std::vector<double> result = extractStateReals(path_geometric.getState(i), css.get());
+            const ob::PathPtr &path = pdef->getSolutionPath();
+            og::PathGeometric &path_geometric = static_cast<og::PathGeometric &>(*path);
 
-            for (std::size_t j = 0; j < dimension; ++j)
+            std::string filename = "/workspace/trajectory_" + std::to_string(problem_index) + ".txt";
+            std::ofstream outfile(filename);
+            outfile << std::fixed << std::setprecision(10);
+
+            for (std::size_t i = 0; i < path_geometric.getStateCount(); ++i)
             {
-                if (j > 0)
-                    outfile << ",";
-                outfile << result[j];
+                std::vector<double> result = extractStateReals(path_geometric.getState(i), css.get());
+
+                for (std::size_t j = 0; j < dimension; ++j)
+                {
+                    if (j > 0)
+                        outfile << ",";
+                    outfile << result[j];
+                }
+                outfile << "\n";
             }
-            outfile << "\n";
+            outfile.close();
+            std::cout << "Path saved to " << filename << std::endl;
         }
-        outfile.close();
 
 
 
@@ -777,7 +771,7 @@ auto main(int argc, char **) -> int
 
 
     // create an se3 object
-    auto se3 = SE3Constraint("/src/myfork/vamp/resources/panda_marker/panda_expo_spherized.urdf", tsr);
+    auto se3 = SE3Constraint("/workspace/resources/panda_marker/panda_expo_spherized.urdf", tsr);
 
     Eigen::VectorXd config(7);
     config << 0.99,-1.3,-0.65,-2.44,-0.59,1.69,2.13;
@@ -818,31 +812,34 @@ auto main(int argc, char **) -> int
     // });
 
 
-    std::string problem_json_path = "scripts/cpp/benchmarks/maze_problems/tsr_panda_marker_maze_problems.json";
+    std::string problem_json_path = "scripts/cpp/benchmarks/maze_problems/problems.json";
     load_problems_from_json(problems, problem_json_path);
 
-
+    std::ofstream csv("/workspace/benchmark_maze_marker_ompl_pinocchio.csv");
+    csv << "problem_index,success,planning_time_ms\n";
 
     for(const auto &problem: problems){
         std::cout << "Planning problem " << total_num_problems + 1 << " / " << problems.size() << std::endl;
         total_num_problems++;
 
-        auto [result, nanoseconds] = run_rrtc(const_cast<Problem&>(problem));
+        auto [result, nanoseconds] = run_rrtc(const_cast<Problem&>(problem), total_num_problems - 1);
 
+        csv << (total_num_problems - 1) << "," << (result ? 1 : 0) << "," << std::fixed << std::setprecision(3) << nanoseconds / 1e6 << "\n";
+        csv.flush();
 
         if (result)
         {
             successful_problems++;
             nanoseconds_per_problem.push_back(nanoseconds);
             iterations_per_problem.push_back(0);
-        std::cout << "Found solution in " <<    nanoseconds / 1e6 << "ms"<< std::endl;
-
+            std::cout << "Found solution in " << nanoseconds / 1e6 << "ms" << std::endl;
         }
         else
             OMPL_WARN("No solution found!");
-        
+
         std::cout << "Moving onto next problem...\n" << std::endl;
     }
+    csv.close();
     std::cout << "Total problems: " << total_num_problems << std::endl
                 << "Successful problems: " << successful_problems << std::endl
                 << "Success rate: " << (static_cast<float>(successful_problems) / total_num_problems) * 100.0f << "%" << std::endl;

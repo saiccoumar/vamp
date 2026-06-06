@@ -88,7 +88,7 @@ auto main(int, char **) -> int
     //     environment.spheres.emplace_back(vamp::collision::factory::sphere::array(sphere, radius));
     // }
     // outfile_sph.close();
-    std::ifstream infile("/src/myfork/vamp/resources/environments/cuboids/humanoid_shelf.txt");
+    std::ifstream infile("/workspace/resources/environments/cuboids/humanoid_shelf.txt");
     if (!infile.is_open()) {
         std::cerr << "Failed to open file!" << std::endl;
         return 1;

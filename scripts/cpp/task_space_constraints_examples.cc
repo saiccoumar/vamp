@@ -128,7 +128,7 @@ auto main(int, char **) -> int
 
     // Try a few likely paths for the JSON file
     const std::vector<std::string> candidate_paths = {
-        "/src/myfork/vamp/resources/environments/cuboids/real_maze.json",
+        "/workspace/resources/environments/cuboids/real_maze.json",
     };
 
     bool loaded = false;

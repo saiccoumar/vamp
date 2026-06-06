@@ -185,7 +185,7 @@ int main() {
 
     EnvironmentInput environment;
 
-    auto bounds = load_cuboids_from_json(environment, "/src/myfork/vamp/resources/environments/cuboids/real_maze.json");
+    auto bounds = load_cuboids_from_json(environment, "/workspace/resources/environments/cuboids/real_maze.json");
     std::cout << "Loaded environment bounds: x[" << bounds.first[0] << ", " << bounds.second[0] << "], y[" << bounds.first[1] << ", " << bounds.second[1] << "]" << std::endl;
 
     environment.sort();

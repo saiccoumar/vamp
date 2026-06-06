@@ -64,7 +64,7 @@ auto main(int, char **) -> int
 
 
     EnvironmentInput environment;
-    std::ifstream infile("/src/myfork/vamp/resources/environments/cuboids/shelf_panda.txt");
+    std::ifstream infile("/workspace/resources/environments/cuboids/shelf_panda.txt");
     if (!infile.is_open()) {
         std::cerr << "Failed to open file!" << std::endl;
         return 1;
