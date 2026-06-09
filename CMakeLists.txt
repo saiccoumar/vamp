@@ -248,6 +248,9 @@ if(VAMP_BUILD_OMPL_DEMO)
   add_executable(benchmark_maze_marker_ompl_pinocchio scripts/cpp/benchmarks/benchmark_maze_marker_ompl_pinocchio.cc)
   target_link_libraries(benchmark_maze_marker_ompl_pinocchio PRIVATE vamp_cpp nlohmann_json::nlohmann_json ompl::ompl pinocchio::pinocchio Eigen3::Eigen)
 
+  add_executable(benchmark_maze_marker_ompl_pinocchio_prm scripts/cpp/benchmarks/benchmark_maze_marker_ompl_pinocchio_prm.cc)
+  target_link_libraries(benchmark_maze_marker_ompl_pinocchio_prm PRIVATE vamp_cpp nlohmann_json::nlohmann_json ompl::ompl pinocchio::pinocchio Eigen3::Eigen)
+
   # Disable strict warnings for demos to maintain compatibility
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
       target_compile_options(vamp_ompl_integration PRIVATE -Wno-c++11-narrowing -Wno-sign-compare)

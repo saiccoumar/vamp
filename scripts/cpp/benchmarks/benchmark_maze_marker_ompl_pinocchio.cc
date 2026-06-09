@@ -1,6 +1,7 @@
 #include <vector>
 #include <array>
 #include <utility>
+#include <tuple>
 #include <csignal>
 #include <iostream>
 #include <fstream>
@@ -21,6 +22,7 @@
 #include <ompl/base/objectives/PathLengthOptimizationObjective.h>
 // #include <ompl/geometric/planners/informedtrees/BITstar.h>
 #include <ompl/geometric/planners/rrt/RRTConnect.h>
+#include <ompl/geometric/PathSimplifier.h>
 #include <ompl/util/Exception.h>
 #include <ompl/base/Constraint.h>
 #include <ompl/base/SpaceInformation.h>
@@ -61,8 +63,10 @@ using AttachmentInput = vamp::collision::Attachment<float>;
 
 
 // Maximum planning time
-static constexpr float planning_time = 100.0;
+static constexpr float planning_time = 300.0;
 static constexpr int maxIterations = 1000000;
+// Maximum simplification time
+static constexpr float simplification_time = 1.0;
 
 
 namespace ob = ompl::base;
@@ -347,11 +351,46 @@ struct OMPLMotionValidator : public ob::MotionValidator
 
     }
 
-    auto checkMotion(const ob::State *, const ob::State *, std::pair<ob::State *, double> &) const
+    // RRTConnect only uses the two-arg checkMotion above, but other planners
+    // (e.g. PRM, via the constrained SpaceInformation) call this "last valid
+    // state" overload, so implement it rather than throwing. Mirrors
+    // ompl::base::ConstrainedMotionValidator::checkMotion: traverse the manifold
+    // collecting intermediate states, and on early failure report the last valid
+    // state and its (ambient-metric estimated) interpolation parameter.
+    auto checkMotion(const ob::State *s1, const ob::State *s2, std::pair<ob::State *, double> &lastValid) const
         -> bool override
     {
-        //Intentionally not implemented
-        throw ompl::Exception("Not implemented!");
+        auto *css = dynamic_cast<ob::ProjectedStateSpace *>(si_->getStateSpace().get());
+
+        std::vector<ob::State *> stateList;
+        bool reached = css->discreteGeodesic(s1, s2, false, &stateList);
+
+        // s1 is assumed valid; on rare occasions discreteGeodesic returns nothing.
+        if (stateList.empty())
+        {
+            if (lastValid.first != nullptr)
+                css->copyState(lastValid.first, s1);
+            lastValid.second = 0;
+            return false;
+        }
+
+        double distanceTraveled = 0;
+        for (std::size_t i = 0; i + 1 < stateList.size(); ++i)
+        {
+            if (!reached)
+                distanceTraveled += css->distance(stateList[i], stateList[i + 1]);
+            css->freeState(stateList[i]);
+        }
+
+        if (!reached && lastValid.first != nullptr)
+        {
+            css->copyState(lastValid.first, stateList.back());
+            double approxDistanceRemaining = css->distance(lastValid.first, s2);
+            lastValid.second = distanceTraveled / (distanceTraveled + approxDistanceRemaining);
+        }
+
+        css->freeState(stateList.back());
+        return reached;
     }
 };
 
@@ -662,12 +701,21 @@ auto run_rrtc(const Problem &problem, size_t problem_index) {
         ob::PlannerStatus stat = planner->ob::Planner::solve(planning_time);
         auto nanoseconds = vamp::utils::get_elapsed_nanoseconds(start_time);
 
+        std::size_t simplify_nanoseconds = 0;
         if (stat == ob::PlannerStatus::EXACT_SOLUTION)
         {
             const ob::PathPtr &path = pdef->getSolutionPath();
             og::PathGeometric &path_geometric = static_cast<og::PathGeometric &>(*path);
 
-            std::string filename = "/workspace/trajectory_" + std::to_string(problem_index) + ".txt";
+            og::PathSimplifier simplifier(csi, pdef->getGoal(), obj);
+            auto simplify_start_time = std::chrono::steady_clock::now();
+            if (not simplifier.simplify(path_geometric, simplification_time))
+            {
+                std::cout << "Path not valid after simplification!" << std::endl;
+            }
+            simplify_nanoseconds = vamp::utils::get_elapsed_nanoseconds(simplify_start_time);
+
+            std::string filename = "/workspace/trajectory_rrtc_" + std::to_string(problem_index) + ".txt";
             std::ofstream outfile(filename);
             outfile << std::fixed << std::setprecision(10);
 
@@ -703,7 +751,7 @@ auto run_rrtc(const Problem &problem, size_t problem_index) {
         constraint.reset();
         
         std::cout << "Planning time: " << nanoseconds / 1e6 << "ms" << std::endl;
-        return std::make_pair(stat == ob::PlannerStatus::EXACT_SOLUTION, nanoseconds);
+        return std::make_tuple(stat == ob::PlannerStatus::EXACT_SOLUTION, nanoseconds, simplify_nanoseconds);
 
 }
 
@@ -812,19 +860,19 @@ auto main(int argc, char **) -> int
     // });
 
 
-    std::string problem_json_path = "scripts/cpp/benchmarks/maze_problems/problems.json";
+    std::string problem_json_path = "scripts/cpp/benchmarks/maze_problems/tsr_panda_marker_maze_problems.json";
     load_problems_from_json(problems, problem_json_path);
 
-    std::ofstream csv("/workspace/benchmark_maze_marker_ompl_pinocchio.csv");
-    csv << "problem_index,success,planning_time_ms\n";
+    std::ofstream csv("/workspace/benchmark_maze_marker_ompl_pinocchio_rrtc.csv");
+    csv << "problem_index,success,planning_time_ms,simplification_time_ms\n";
 
     for(const auto &problem: problems){
         std::cout << "Planning problem " << total_num_problems + 1 << " / " << problems.size() << std::endl;
         total_num_problems++;
 
-        auto [result, nanoseconds] = run_rrtc(const_cast<Problem&>(problem), total_num_problems - 1);
+        auto [result, nanoseconds, simplify_nanoseconds] = run_rrtc(const_cast<Problem&>(problem), total_num_problems - 1);
 
-        csv << (total_num_problems - 1) << "," << (result ? 1 : 0) << "," << std::fixed << std::setprecision(3) << nanoseconds / 1e6 << "\n";
+        csv << (total_num_problems - 1) << "," << (result ? 1 : 0) << "," << std::fixed << std::setprecision(3) << nanoseconds / 1e6 << "," << simplify_nanoseconds / 1e6 << "\n";
         csv.flush();
 
         if (result)

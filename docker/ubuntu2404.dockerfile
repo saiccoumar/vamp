@@ -58,5 +58,6 @@ RUN /root/install_ompl.sh
 # cmake --build build
 # cmake --install build
 
-# cmake -Bbuild -GNinja -DCMAKE_BUILD_TYPE=Release -DVAMP_BUILD_CPP_DEMO=On -DVAMP_BUILD_OMPL_DEMO=On -DVAMP_OMPL_PATH=~/ompl_install
-# cmake --build build --target benchmark_maze_marker_ompl_pinocchio && LD_LIBRARY_PATH="$HOME/ompl_install/lib:$LD_LIBRARY_PATH" ./build/benchmark_maze_marker_ompl_pinocchio
+cmake -Bbuild -GNinja -DCMAKE_BUILD_TYPE=Release -DVAMP_BUILD_CPP_DEMO=On -DVAMP_BUILD_OMPL_DEMO=On -DVAMP_OMPL_PATH=~/ompl_install
+cmake --build build --target benchmark_maze_marker_ompl_pinocchio && LD_LIBRARY_PATH="$HOME/ompl_install/lib:$LD_LIBRARY_PATH" ./build/benchmark_maze_marker_ompl_pinocchio 
+cmake --build build --target benchmark_maze_marker_ompl_pinocchio_prm && LD_LIBRARY_PATH="$HOME/ompl_install/lib:$LD_LIBRARY_PATH" ./build/benchmark_maze_marker_ompl_pinocchio_prm
